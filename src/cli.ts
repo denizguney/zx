@@ -249,13 +249,27 @@ async function readScriptFromStdin(): Promise<string> {
 }
 
 async function readScriptFromHttp(remote: string): Promise<string> {
-  const res = await fetch(remote)
-  if (!res.ok) {
-    console.error(`Error: Can't get ${remote}`)
-    process.exitCode = 1
-    throw new Fail(`Failed to fetch remote script: ${remote} (${res.status})`)
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 10000)  
+
+  try {
+    const res = await fetch(remote, { signal: controller.signal })
+    if (!res.ok) {
+      console.error(`Error: Can't get ${remote}`)
+      process.exitCode = 1
+      throw new Fail(`Failed to fetch remote script: ${remote} (${res.status})`)
+    }
+    return await res.text()
+  } catch (err: any) {
+    if (err.name === 'AbortError') {
+      console.error(`Error: Request timed out while fetching ${remote}`)
+      process.exitCode = 1
+      throw new Fail(`Failed to fetch remote script: Connection timed out`)
+    }
+    throw err
+  } finally {
+    clearTimeout(timeout)
   }
-  return res.text()
 }
 
 export function injectGlobalRequire(origin: string): void {
